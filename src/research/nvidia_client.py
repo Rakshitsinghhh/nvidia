@@ -123,10 +123,10 @@ class NvidiaClient:
         bucket["completion_tokens"] += completion_tokens
 
     def _extra_body_for_model(self, model: str) -> dict[str, Any] | None:
-        if model == self.fast_model:
-            return {"enable_thinking": self.enable_thinking_fast}
-        if model == self.deep_model:
-            return {"enable_thinking": self.enable_thinking_deep}
+        if model == self.fast_model and not self.enable_thinking_fast:
+            return {"chat_template_kwargs": {"enable_thinking": False}}
+        if model == self.deep_model and not self.enable_thinking_deep:
+            return {"chat_template_kwargs": {"enable_thinking": False}}
         return None
 
     def _chat_completion(
