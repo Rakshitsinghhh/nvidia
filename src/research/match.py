@@ -218,10 +218,14 @@ class ResearchMatcher:
         )
         self.clock_fn = clock_fn
 
+    def _total_model_calls(self) -> int:
+        return sum(int(b.get("calls", 0)) for b in self.nvidia_client.usage.values())
+
     def evaluate_candidate(
         self, candidate: CandidateURL, run_id: str
     ) -> tuple[JobRecord | None, FetchedPage | None, int, str | None]:
         """Fetch, extract, and score one candidate. Returns (record, page, evals_used, error)."""
+        calls_before = self._total_model_calls()
         page = self.fetcher.fetch(candidate.url)
         if page.status_code >= 400:
             now_iso = utc_now_iso()
@@ -301,7 +305,7 @@ class ResearchMatcher:
                 application_method="portal",
                 error="",
             )
-            return record, page, 1, None
+            return record, page, self._total_model_calls() - calls_before, None
 
         scoring_prompt = (
             f"Redacted candidate profile:\n{json.dumps(redacted_profile, indent=2)}\n\n"
@@ -325,7 +329,7 @@ class ResearchMatcher:
             model_used=scoring_model,
             run_id=run_id,
         )
-        return record, page, 2, None
+        return record, page, self._total_model_calls() - calls_before, None
 
     def process_candidates(
         self,
@@ -360,9 +364,9 @@ class ResearchMatcher:
             if key in evaluated_keys:
                 continue
 
+            calls_before = self._total_model_calls()
             try:
-                record, page, calls, err = self.evaluate_candidate(candidate, run_id)
-                evals_used += calls
+                record, page, _, err = self.evaluate_candidate(candidate, run_id)
                 if page is not None:
                     fetched_pages += 1
                 if err:
@@ -384,6 +388,8 @@ class ResearchMatcher:
                     evaluated_keys.add(key)
             except (NvidiaClientError, Exception) as exc:
                 errors.append(sanitize_text(f"{candidate.url}: {exc}"))
+            finally:
+                evals_used += self._total_model_calls() - calls_before
 
         checkpoint.evaluated_keys = sorted(evaluated_keys)
         checkpoint.last_run_id = run_id

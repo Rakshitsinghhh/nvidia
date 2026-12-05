@@ -164,8 +164,8 @@ class ResearchAndFetchTests(unittest.TestCase):
 
         session = _FakeSession(
             {
-                "https://boards-api.greenhouse.io/v1/boards/nvidia/jobs?content=true": _FakeResponse(
-                    "https://boards-api.greenhouse.io/v1/boards/nvidia/jobs?content=true",
+                "https://boards-api.greenhouse.io/v1/boards/nvidia/jobs": _FakeResponse(
+                    "https://boards-api.greenhouse.io/v1/boards/nvidia/jobs",
                     200,
                     gh_payload,
                     headers={"Content-Type": "application/json"},
@@ -227,6 +227,61 @@ class ResearchAndFetchTests(unittest.TestCase):
         self.assertEqual(call_count, 1)
         self.assertEqual(len(res.errors), 1)
         self.assertIn("404", res.errors[0])
+
+    def test_word_boundary_query_matching_and_senior_title_filter(self) -> None:
+        from src.research.search import _is_obviously_senior, _matches_query
+
+        self.assertFalse(_matches_query("Account Executive detail html India", "AI ML intern India"))
+        self.assertTrue(_matches_query("AI ML Intern Bengaluru India", "AI ML intern India"))
+        self.assertTrue(_is_obviously_senior("Senior Software Engineer"))
+        self.assertTrue(_is_obviously_senior("Principal ML Engineer"))
+        self.assertFalse(_is_obviously_senior("Software Engineering Intern"))
+        self.assertFalse(_is_obviously_senior("Backend Engineer (New Grad)"))
+
+    def test_max_model_evaluations_counts_failed_llm_calls(self) -> None:
+        url1 = "https://boards.greenhouse.io/enterpret/jobs/1"
+        url2 = "https://boards.greenhouse.io/enterpret/jobs/2"
+        session = _FakeSession(
+            {
+                url1: _FakeResponse(url1, 200, b"<html><body>Job 1</body></html>"),
+                url2: _FakeResponse(url2, 200, b"<html><body>Job 2</body></html>"),
+            }
+        )
+        fetcher = SafeFetcher(session=session, resolver=_public_dns_resolver)
+
+        class _AlwaysEmptyCompletions:
+            def __init__(self) -> None:
+                self.call_count = 0
+
+            def create(self, **kwargs: object) -> object:
+                self.call_count += 1
+                return SimpleNamespace(
+                    choices=[SimpleNamespace(message=SimpleNamespace(content=""))],
+                    usage=SimpleNamespace(prompt_tokens=10, completion_tokens=10),
+                )
+
+        completions = _AlwaysEmptyCompletions()
+        fake_openai = SimpleNamespace(chat=SimpleNamespace(completions=completions))
+        cfg = {
+            "models": {"max_retries": 0, "enable_thinking_fast": False},
+            "research": {"limits": {"max_model_evaluations": 2}},
+            "matching": {"auto_qualification_threshold": 60},
+            "candidate_profile": {},
+        }
+        client = NvidiaClient(cfg, api_key="test", client=fake_openai)
+        matcher = ResearchMatcher(cfg, nvidia_client=client, fetcher=fetcher)
+        batch = matcher.process_candidates(
+            [
+                CandidateURL(url=url1, company="Enterpret", source="greenhouse"),
+                CandidateURL(url=url2, company="Enterpret", source="greenhouse"),
+            ],
+            ResearchCheckpoint(),
+            run_id="run-budget",
+        )
+        # Candidate 1 uses 2 calls (initial + 1 malformed retry), hitting max_model_evaluations=2
+        self.assertEqual(completions.call_count, 2)
+        self.assertEqual(batch.model_evaluations_used, 2)
+        self.assertEqual(len(batch.errors), 1)
 
     def test_matcher_rejects_fabricated_email_and_uses_redacted_profile_only(self) -> None:
         html_page = (

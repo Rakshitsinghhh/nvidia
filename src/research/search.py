@@ -23,6 +23,12 @@ from src.research.schema import CandidateURL, ResearchCheckpoint, utc_now_iso
 _TAG_STRIP_RE = re.compile(r"<[^>]+>")
 
 
+_SENIOR_TITLE_RE = re.compile(
+    r"\b(?:senior|sr\.?|staff|principal|director|vp|vice president|head of|manager|distinguished|fellow)\b",
+    re.IGNORECASE,
+)
+
+
 def _strip_html(raw: str) -> str:
     if not raw:
         return ""
@@ -30,14 +36,21 @@ def _strip_html(raw: str) -> str:
     return re.sub(r"\s+", " ", _TAG_STRIP_RE.sub(" ", unescaped)).strip()
 
 
+def _is_obviously_senior(title: str) -> bool:
+    """Filter out obvious senior/leadership roles before spending LLM evaluation budget."""
+    return bool(_SENIOR_TITLE_RE.search(title))
+
+
 def _matches_query(text: str, query: str) -> bool:
-    """Match query keywords with lightweight relevance filtering against job title/location/text."""
+    """Match query keywords with word boundaries against job title/location/text."""
     tokens = [tok.lower() for tok in re.split(r"[\s,/+-]+", query) if len(tok) >= 2]
     if not tokens:
         return True
     haystack = text.lower()
-    hits = sum(1 for tok in tokens if tok in haystack)
-    # Require at least one strong role/skill token or two general tokens when query has multiple words.
+    hits = sum(
+        1 for tok in tokens if re.search(rf"(?<![a-z0-9]){re.escape(tok)}(?![a-z0-9])", haystack)
+    )
+    # Require at least one token for 1-2 word queries, or 2+ distinct word hits for longer queries.
     min_hits = 1 if len(tokens) <= 2 else 2
     return hits >= min_hits
 
@@ -54,7 +67,7 @@ def _extract_greenhouse_candidates(
             continue
         title = str(job.get("title", "")).strip()
         abs_url = str(job.get("absolute_url", "")).strip()
-        if not title or not abs_url:
+        if not title or not abs_url or _is_obviously_senior(title):
             continue
         loc_obj = job.get("location") or {}
         location = str(loc_obj.get("name", "") if isinstance(loc_obj, dict) else loc_obj)
@@ -94,7 +107,7 @@ def _extract_lever_candidates(
             continue
         title = str(job.get("text", "")).strip()
         hosted_url = str(job.get("hostedUrl", "") or job.get("applyUrl", "")).strip()
-        if not title or not hosted_url:
+        if not title or not hosted_url or _is_obviously_senior(title):
             continue
         categories = job.get("categories") or {}
         location = str(categories.get("location", "")) if isinstance(categories, dict) else ""
@@ -138,7 +151,7 @@ def _extract_ashby_candidates(
             continue
         title = str(job.get("title", "")).strip()
         job_url = str(job.get("jobUrl", "") or job.get("applyUrl", "")).strip()
-        if not title or not job_url:
+        if not title or not job_url or _is_obviously_senior(title):
             continue
         location = str(job.get("location", "") or "")
         desc = _strip_html(
@@ -284,7 +297,8 @@ class DiscoveryEngine:
             token = str(board.get("board_token", "")).strip()
             if not token:
                 continue
-            url = f"https://boards-api.greenhouse.io/v1/boards/{token}/jobs?content=true"
+            # Omit ?content=true so large boards stay lightweight; ResearchMatcher fetches matched job URLs.
+            url = f"https://boards-api.greenhouse.io/v1/boards/{token}/jobs"
             try:
                 payload = self._fetch_board_once(f"gh:{token}", url, expect_json=True)
                 if isinstance(payload, dict):

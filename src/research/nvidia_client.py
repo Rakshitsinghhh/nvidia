@@ -63,12 +63,14 @@ class NvidiaClient:
         )
         self.enable_fallback = bool(models_cfg.get("enable_fallback", False))
         self.allow_paid_fallback = bool(models_cfg.get("allow_paid_fallback", False))
+        self.enable_thinking_fast = bool(models_cfg.get("enable_thinking_fast", False))
+        self.enable_thinking_deep = bool(models_cfg.get("enable_thinking_deep", True))
         self.timeout_seconds = float(models_cfg.get("request_timeout_seconds", 60))
         self.max_retries = int(models_cfg.get("max_retries", 3))
         self.base_backoff_seconds = float(models_cfg.get("base_backoff_seconds", 1.5))
         self.max_backoff_seconds = float(models_cfg.get("max_backoff_seconds", 30.0))
         self.temperature = float(models_cfg.get("temperature", 0.1))
-        self.max_tokens = int(models_cfg.get("max_tokens", 2048))
+        self.max_tokens = int(models_cfg.get("max_tokens", 4096))
         self.sleep_fn = sleep_fn
         self._api_key = api_key if api_key is not None else os.environ.get("NVIDIA_API_KEY", "")
         self._client = client
@@ -120,21 +122,32 @@ class NvidiaClient:
         bucket["prompt_tokens"] += prompt_tokens
         bucket["completion_tokens"] += completion_tokens
 
+    def _extra_body_for_model(self, model: str) -> dict[str, Any] | None:
+        if model == self.fast_model:
+            return {"enable_thinking": self.enable_thinking_fast}
+        if model == self.deep_model:
+            return {"enable_thinking": self.enable_thinking_deep}
+        return None
+
     def _chat_completion(
         self, model: str, messages: list[dict[str, str]]
     ) -> str:
         client = self._get_client()
         last_exc: Exception | None = None
+        extra_body = self._extra_body_for_model(model)
         for attempt in range(self.max_retries + 1):
             try:
                 self._record_usage(model, calls=1)
                 # Note: Do NOT pass response_format json_schema since Ultra does not advertise structured output.
-                resp = client.chat.completions.create(
-                    model=model,
-                    messages=messages,
-                    temperature=self.temperature,
-                    max_tokens=self.max_tokens,
-                )
+                create_kwargs: dict[str, Any] = {
+                    "model": model,
+                    "messages": messages,
+                    "temperature": self.temperature,
+                    "max_tokens": self.max_tokens,
+                }
+                if extra_body is not None:
+                    create_kwargs["extra_body"] = extra_body
+                resp = client.chat.completions.create(**create_kwargs)
                 usage = getattr(resp, "usage", None)
                 if usage is not None:
                     self._record_usage(

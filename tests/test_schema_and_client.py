@@ -137,6 +137,7 @@ class SchemaAndNvidiaClientTests(unittest.TestCase):
         self.assertEqual(result.role, "Compiler Intern")
         self.assertEqual(used_model, client.fast_model)
         self.assertEqual(len(completions.calls), 2)
+        self.assertEqual(completions.calls[0]["extra_body"], {"enable_thinking": False})
         self.assertEqual(client.usage[client.fast_model]["malformed_retries"], 1)
 
     def test_rate_limit_429_honors_retry_after_and_uses_configured_fallback(self) -> None:

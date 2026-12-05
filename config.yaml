@@ -13,12 +13,14 @@ models:
   fallback_model: nvidia/nemotron-3-super-120b-a12b
   enable_fallback: false # Enable only after availability and quality tests
   allow_paid_fallback: false # Never use paid fallback without owner approval
+  enable_thinking_fast: false # Disable reasoning trace on fast extraction so JSON goes directly to content
+  enable_thinking_deep: true
   request_timeout_seconds: 60
   max_retries: 3
   base_backoff_seconds: 1.5
   max_backoff_seconds: 30.0
   temperature: 0.1
-  max_tokens: 2048
+  max_tokens: 4096
 
 research:
   limits:
