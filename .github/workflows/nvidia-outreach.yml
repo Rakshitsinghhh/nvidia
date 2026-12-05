@@ -3,7 +3,7 @@ name: NVIDIA Job Research & Outreach
 on:
   schedule:
     # Existing ChatGPT automation runs at 10:10 AM & 7:40 PM IST (UTC cron: 40 4,14 * * *).
-    # Staggered by 15 minutes to avoid shared Google Sheets / SMTP resource contention.
+    # Staggered by 15 minutes to avoid shared Gmail / resource contention.
     - cron: "55 4,14 * * *"
   workflow_dispatch:
     inputs:
@@ -17,7 +17,7 @@ on:
           - dry-run
           - live
 
-# Least-privilege default permissions; id-token: write is granted ONLY to jobs using Google WIF.
+# Least-privilege default permissions; id-token: write is granted ONLY to jobs that may use Google WIF.
 permissions: {}
 
 concurrency:
@@ -78,7 +78,7 @@ jobs:
           retention-days: 7
 
   persist:
-    name: Deduplicate & Persist to Sheets
+    name: Deduplicate & Persist
     needs: [research]
     if: success()
     runs-on: ubuntu-latest
@@ -105,23 +105,52 @@ jobs:
           name: nvidia-run-state
           path: state
 
+      - name: Restore local CSV research history (used when Google Sheets WIF is not set)
+        uses: actions/cache/restore@v4
+        with:
+          path: state/sheets
+          key: nvidia-research-csv-${{ github.ref }}-${{ github.run_id }}
+          restore-keys: |
+            nvidia-research-csv-${{ github.ref }}-
+
+      - name: Check whether Google Sheets WIF secrets are configured
+        id: check_gcp
+        env:
+          GCP_WIF_PROVIDER: ${{ secrets.GCP_WIF_PROVIDER }}
+          GCP_SERVICE_ACCOUNT: ${{ secrets.GCP_SERVICE_ACCOUNT }}
+          GOOGLE_SHEETS_ID: ${{ secrets.GOOGLE_SHEETS_ID }}
+        run: |
+          if [ -n "${GCP_WIF_PROVIDER}" ] && [ -n "${GCP_SERVICE_ACCOUNT}" ] && [ -n "${GOOGLE_SHEETS_ID}" ]; then
+            echo "use_sheets=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "use_sheets=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Authenticate to Google Cloud via Workload Identity Federation
+        if: steps.check_gcp.outputs.use_sheets == 'true'
         uses: google-github-actions/auth@v2
         with:
           workload_identity_provider: ${{ secrets.GCP_WIF_PROVIDER }}
           service_account: ${{ secrets.GCP_SERVICE_ACCOUNT }}
 
-      - name: Persist deduplicated records to NVIDIA_Research
+      - name: Persist deduplicated records (Google Sheets or local CSV fallback)
         env:
           GOOGLE_SHEETS_ID: ${{ secrets.GOOGLE_SHEETS_ID }}
         run: python main.py --stage persist --mode "${PIPELINE_MODE}" --config config.yaml
 
-      - name: Upload updated run state artifact
+      - name: Save local CSV research history
+        if: always() && steps.check_gcp.outputs.use_sheets != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: state/sheets
+          key: nvidia-research-csv-${{ github.ref }}-${{ github.run_id }}
+
+      - name: Upload updated run state and CSV artifacts
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: nvidia-run-state
-          path: state/run_state.json
+          path: state/
           overwrite: true
           retention-days: 7
 
@@ -153,7 +182,21 @@ jobs:
           name: nvidia-run-state
           path: state
 
+      - name: Check whether Google Sheets WIF secrets are configured
+        id: check_gcp
+        env:
+          GCP_WIF_PROVIDER: ${{ secrets.GCP_WIF_PROVIDER }}
+          GCP_SERVICE_ACCOUNT: ${{ secrets.GCP_SERVICE_ACCOUNT }}
+          GOOGLE_SHEETS_ID: ${{ secrets.GOOGLE_SHEETS_ID }}
+        run: |
+          if [ -n "${GCP_WIF_PROVIDER}" ] && [ -n "${GCP_SERVICE_ACCOUNT}" ] && [ -n "${GOOGLE_SHEETS_ID}" ]; then
+            echo "use_sheets=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "use_sheets=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Authenticate to Google Cloud via Workload Identity Federation
+        if: steps.check_gcp.outputs.use_sheets == 'true'
         uses: google-github-actions/auth@v2
         with:
           workload_identity_provider: ${{ secrets.GCP_WIF_PROVIDER }}
@@ -162,6 +205,10 @@ jobs:
       - name: Execute outreach or dry-run evaluation
         env:
           GOOGLE_SHEETS_ID: ${{ secrets.GOOGLE_SHEETS_ID }}
+          GMAIL_USER: ${{ secrets.GMAIL_USER }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+          APPLICANT_NAME: ${{ secrets.APPLICANT_NAME }}
+          PROFILE_URL: ${{ secrets.PROFILE_URL }}
           SMTP_HOST: ${{ secrets.SMTP_HOST }}
           SMTP_PORT: ${{ secrets.SMTP_PORT }}
           SMTP_USER: ${{ secrets.SMTP_USER }}
@@ -175,7 +222,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: nvidia-run-state
-          path: state/run_state.json
+          path: state/
           overwrite: true
           retention-days: 7
 
@@ -209,6 +256,8 @@ jobs:
 
       - name: Send Email and Telegram summary
         env:
+          GMAIL_USER: ${{ secrets.GMAIL_USER }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
           SMTP_HOST: ${{ secrets.SMTP_HOST }}
           SMTP_PORT: ${{ secrets.SMTP_PORT }}
           SMTP_USER: ${{ secrets.SMTP_USER }}

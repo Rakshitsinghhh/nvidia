@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-import json
+import csv
 import os
 import re
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any, Protocol
 from urllib.parse import quote
 
@@ -140,6 +141,57 @@ class GoogleSheetsTransport:
         )
 
 
+class LocalCsvSheetsTransport:
+    """CSV-backed SheetsTransport fallback when Google Sheets/WIF is not configured."""
+
+    def __init__(self, base_dir: str | Path = "state/sheets") -> None:
+        self.base_dir = Path(base_dir)
+        self.base_dir.mkdir(parents=True, exist_ok=True)
+
+    def _csv_path(self, worksheet: str) -> Path:
+        safe_name = re.sub(r"[^A-Za-z0-9_.-]+", "_", worksheet).strip("_") or "sheet"
+        return self.base_dir / f"{safe_name}.csv"
+
+    def get_sheet_titles(self, spreadsheet_id: str) -> list[str]:
+        return sorted(p.stem for p in self.base_dir.glob("*.csv"))
+
+    def create_sheet(self, spreadsheet_id: str, title: str) -> None:
+        path = self._csv_path(title)
+        if not path.exists():
+            path.write_text("", encoding="utf-8")
+
+    def read_rows(self, spreadsheet_id: str, worksheet: str) -> list[list[str]]:
+        path = self._csv_path(worksheet)
+        if not path.exists() or path.stat().st_size == 0:
+            return []
+        with path.open("r", encoding="utf-8", newline="") as fh:
+            return [list(row) for row in csv.reader(fh)]
+
+    def append_rows(
+        self, spreadsheet_id: str, worksheet: str, rows: list[list[str]]
+    ) -> None:
+        if not rows:
+            return
+        path = self._csv_path(worksheet)
+        with path.open("a", encoding="utf-8", newline="") as fh:
+            writer = csv.writer(fh)
+            writer.writerows(rows)
+
+    def update_row(
+        self, spreadsheet_id: str, worksheet: str, row_number: int, values: list[str]
+    ) -> None:
+        rows = self.read_rows(spreadsheet_id, worksheet)
+        while len(rows) < row_number:
+            rows.append([])
+        rows[row_number - 1] = list(values)
+        path = self._csv_path(worksheet)
+        tmp_path = path.with_suffix(".csv.tmp")
+        with tmp_path.open("w", encoding="utf-8", newline="") as fh:
+            writer = csv.writer(fh)
+            writer.writerows(rows)
+        tmp_path.replace(path)
+
+
 def normalize_company_name(company: str) -> str:
     """Normalize company names for consistent deduplication keys."""
     return re.sub(r"[^a-z0-9]+", "", company.lower().strip())
@@ -176,7 +228,7 @@ class ClaimedRow:
 
 
 class SheetsRepository:
-    """High-level Sheets persistence, dedupe, protected-status preservation, and sender locking."""
+    """High-level persistence, dedupe, protected-status preservation, and sender locking."""
 
     def __init__(
         self,
@@ -187,7 +239,7 @@ class SheetsRepository:
         self.config = config
         storage_cfg = config.get("storage", {})
         id_env = str(storage_cfg.get("spreadsheet_id_env", "GOOGLE_SHEETS_ID"))
-        self.spreadsheet_id = (
+        raw_sid = (
             spreadsheet_id
             if spreadsheet_id is not None
             else os.environ.get(id_env, "").strip()
@@ -202,7 +254,19 @@ class SheetsRepository:
         self.allow_merge_to_companies = bool(
             storage_cfg.get("allow_merge_to_companies", False)
         )
-        self.transport = transport or GoogleSheetsTransport()
+        if transport is not None:
+            self.transport = transport
+            self.spreadsheet_id = raw_sid or "local-csv"
+            self.using_local_csv = False
+        elif raw_sid:
+            self.transport = GoogleSheetsTransport()
+            self.spreadsheet_id = raw_sid
+            self.using_local_csv = False
+        else:
+            local_dir = str(storage_cfg.get("local_csv_dir", "state/sheets"))
+            self.transport = LocalCsvSheetsTransport(base_dir=local_dir)
+            self.spreadsheet_id = "local-csv"
+            self.using_local_csv = True
 
     def _require_spreadsheet_id(self) -> str:
         if not self.spreadsheet_id:

@@ -114,6 +114,7 @@ matching:
 
 storage:
   spreadsheet_id_env: GOOGLE_SHEETS_ID
+  local_csv_dir: state/sheets
   research_worksheet: NVIDIA_Research
   companies_worksheet: Companies
   lock_worksheet: Sender_Locks

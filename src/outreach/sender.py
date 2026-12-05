@@ -109,28 +109,60 @@ def evaluate_outreach_policy(config: dict[str, Any], mode: str) -> PolicyDecisio
     return PolicyDecision(allowed=True, reason="Live mode and policy checks passed")
 
 
-def _build_smtp_client_from_env(config: dict[str, Any]) -> tuple[SMTPClientProtocol, str]:
-    host = os.environ.get("SMTP_HOST", "").strip()
-    port_raw = os.environ.get("SMTP_PORT", "587").strip()
-    user = os.environ.get("SMTP_USER", "").strip()
-    password = os.environ.get("SMTP_PASSWORD", "").strip()
-    sender = os.environ.get("SMTP_FROM", user).strip()
+@dataclass
+class SMTPSettings:
+    """Resolved SMTP connection settings supporting both generic SMTP_* and GMAIL_* env vars."""
+
+    host: str
+    port: int
+    username: str
+    password: str
+    sender: str
+    use_ssl: bool = False
+
+
+def resolve_smtp_settings() -> SMTPSettings:
+    """Resolve SMTP settings from SMTP_* env vars or GMAIL_USER / GMAIL_APP_PASSWORD."""
+    gmail_user = os.environ.get("GMAIL_USER", "").strip()
+    gmail_app_password = os.environ.get("GMAIL_APP_PASSWORD", "").strip()
+
+    host = os.environ.get("SMTP_HOST", "").strip() or (
+        "smtp.gmail.com" if gmail_user else ""
+    )
+    port_raw = os.environ.get("SMTP_PORT", "587").strip() or "587"
+    user = os.environ.get("SMTP_USER", "").strip() or gmail_user
+    password = os.environ.get("SMTP_PASSWORD", "").strip() or gmail_app_password
+    sender = os.environ.get("SMTP_FROM", "").strip() or user
     use_ssl = os.environ.get("SMTP_USE_SSL", "false").strip().lower() == "true"
 
     if not host or not sender:
-        raise RuntimeError("SMTP_HOST and SMTP_FROM/SMTP_USER must be set for live outreach")
+        raise RuntimeError(
+            "SMTP credentials missing: set GMAIL_USER/GMAIL_APP_PASSWORD or SMTP_HOST/SMTP_FROM"
+        )
 
+    return SMTPSettings(
+        host=host,
+        port=int(port_raw),
+        username=user,
+        password=password,
+        sender=sender,
+        use_ssl=use_ssl,
+    )
+
+
+def _build_smtp_client_from_env(config: dict[str, Any]) -> tuple[SMTPClientProtocol, str]:
+    settings = resolve_smtp_settings()
     timeout = float(config.get("outreach", {}).get("smtp_timeout_seconds", 20))
     return (
         StandardSMTPClient(
-            host=host,
-            port=int(port_raw),
-            username=user,
-            password=password,
+            host=settings.host,
+            port=settings.port,
+            username=settings.username,
+            password=settings.password,
             timeout_seconds=timeout,
-            use_ssl=use_ssl,
+            use_ssl=settings.use_ssl,
         ),
-        sender,
+        settings.sender,
     )
 
 
@@ -143,11 +175,16 @@ def _compose_outreach_body(claimed: ClaimedRow, config: dict[str, Any]) -> tuple
     )
     subject = template.format(role=rec.role, company=rec.company)
     skills = ", ".join(config.get("candidate_profile", {}).get("redacted_skills", []))
+    applicant_name = os.environ.get("APPLICANT_NAME", "").strip()
+    profile_url = os.environ.get("PROFILE_URL", "").strip()
+    sign_off = applicant_name or "Candidate"
+    profile_line = f"Profile: {profile_url}\n" if profile_url else ""
     body = (
         f"Hello {rec.company} Hiring Team,\n\n"
         f"I am reaching out regarding the {rec.role} opening ({rec.evidence_url}).\n"
-        f"My background includes {skills}.\n\n"
-        "Thank you for your time and consideration.\n"
+        f"My background includes {skills}.\n"
+        f"{profile_line}\n"
+        f"Thank you for your time and consideration.\n{sign_off}\n"
     )
     return subject, body
 

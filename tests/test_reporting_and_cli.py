@@ -40,14 +40,20 @@ class ReportingAndCLITests(unittest.TestCase):
     def test_sanitize_text_redacts_secrets(self) -> None:
         with patch.dict(
             os.environ,
-            {"NVIDIA_API_KEY": "nvapi-secret123456", "TELEGRAM_BOT_TOKEN": "123456:ABCdefGHIjkl"},
+            {
+                "NVIDIA_API_KEY": "nvapi-secret123456",
+                "TELEGRAM_BOT_TOKEN": "123456:ABCdefGHIjkl",
+                "GMAIL_APP_PASSWORD": "my-gmail-app-password",
+            },
         ):
             masked = sanitize_text(
-                "Failure calling nvapi-secret123456 and bot987654:XYZ123456789012345"
+                "Failure calling nvapi-secret123456 with my-gmail-app-password and bot987654:XYZ123456789012345"
             )
             self.assertNotIn("nvapi-secret123456", masked)
+            self.assertNotIn("my-gmail-app-password", masked)
             self.assertNotIn("XYZ123456789012345", masked)
             self.assertIn("[REDACTED:NVIDIA_API_KEY]", masked)
+            self.assertIn("[REDACTED:GMAIL_APP_PASSWORD]", masked)
 
     def test_summary_distinguishes_zero_results_and_handles_partial_notification_failure(
         self,

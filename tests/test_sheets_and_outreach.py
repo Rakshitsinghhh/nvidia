@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+import os
 import smtplib
+import tempfile
 import unittest
+from pathlib import Path
+from unittest.mock import patch
 
-from src.outreach.sender import run_outreach
+from src.outreach.sender import resolve_smtp_settings, run_outreach
 from src.research.schema import JobRecord, SHEET_COLUMNS
 from src.storage.sheets import SheetsRepository
 
@@ -232,6 +236,46 @@ class SheetsAndOutreachTests(unittest.TestCase):
         self.assertFalse(self.repo.acquire_sender_lock("nvidia-pipeline", ttl_seconds=300))
         self.repo.release_sender_lock("chatgpt-pipeline")
         self.assertTrue(self.repo.acquire_sender_lock("nvidia-pipeline", ttl_seconds=300))
+
+    def test_local_csv_fallback_persists_and_deduplicates_without_google_sheets(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = {
+                "storage": {
+                    "local_csv_dir": tmp,
+                    "research_worksheet": "NVIDIA_Research",
+                    "companies_worksheet": "Companies",
+                    "lock_worksheet": "Sender_Locks",
+                    "allow_merge_to_companies": False,
+                }
+            }
+            with patch.dict(os.environ, {"GOOGLE_SHEETS_ID": ""}, clear=False):
+                repo1 = SheetsRepository(cfg)
+                self.assertTrue(repo1.using_local_csv)
+                res1 = repo1.persist_research_records([_make_record()])
+                self.assertEqual(res1.rows_written, 1)
+                self.assertTrue((Path(tmp) / "NVIDIA_Research.csv").exists())
+
+                repo2 = SheetsRepository(cfg)
+                res2 = repo2.persist_research_records([_make_record()])
+                self.assertEqual(res2.rows_written, 0)
+                self.assertEqual(res2.duplicates_skipped, 1)
+
+    def test_resolve_smtp_settings_uses_gmail_fallback(self) -> None:
+        env = {
+            "GMAIL_USER": "me@gmail.com",
+            "GMAIL_APP_PASSWORD": "app-password-secret",
+            "SMTP_HOST": "",
+            "SMTP_USER": "",
+            "SMTP_PASSWORD": "",
+            "SMTP_FROM": "",
+        }
+        with patch.dict(os.environ, env, clear=False):
+            settings = resolve_smtp_settings()
+        self.assertEqual(settings.host, "smtp.gmail.com")
+        self.assertEqual(settings.port, 587)
+        self.assertEqual(settings.username, "me@gmail.com")
+        self.assertEqual(settings.password, "app-password-secret")
+        self.assertEqual(settings.sender, "me@gmail.com")
 
 
 if __name__ == "__main__":

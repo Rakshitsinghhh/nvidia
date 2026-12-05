@@ -32,11 +32,13 @@ Isolated, cloud-only Python research and outreach pipeline built alongside an ex
    pytest -v
    ```
 3. **Configure GitHub Actions Repository Secrets**:
-   - `NVIDIA_API_KEY` (NVIDIA NIM key; smoke-test all three models first)
-   - `GCP_WIF_PROVIDER` and `GCP_SERVICE_ACCOUNT` (reuse existing Google Workload Identity Federation setup)
-   - `GOOGLE_SHEETS_ID` (target spreadsheet ID; create `NVIDIA_Research` tab or let the first `persist` run create it)
-   - `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`, `SMTP_USE_SSL`, `REPORT_EMAIL_TO`
-   - `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` (use a fresh token if any prior token was exposed)
+   - **Required for `research-only` + Email/Telegram reporting:**
+     - `NVIDIA_API_KEY` (NVIDIA NIM key; smoke-test all three models first)
+     - `GMAIL_USER` and `GMAIL_APP_PASSWORD` (reuses your existing Gmail App Password setup, or generic `SMTP_HOST`/`SMTP_USER`/`SMTP_PASSWORD`/`SMTP_FROM`)
+     - `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` (use a fresh token if any prior token was exposed)
+   - **Optional (used if/when you enable direct Google Sheets sync or outreach):**
+     - `GCP_WIF_PROVIDER`, `GCP_SERVICE_ACCOUNT`, `GOOGLE_SHEETS_ID` — when omitted, `persist` automatically deduplicates and writes `state/sheets/NVIDIA_Research.csv` (cached across runs and downloadable as a workflow artifact)
+     - `APPLICANT_NAME`, `PROFILE_URL`, `REPORT_EMAIL_TO`
 4. **Configure target ATS feeds** in [`config.yaml`](config.yaml) under `research.sources` (`greenhouse_boards`, `lever_sites`, `ashby_boards`, `official_careers_pages`).
 
 ## Remaining Owner Actions Before Live Outreach

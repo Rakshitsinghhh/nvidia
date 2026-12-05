@@ -10,7 +10,11 @@ from typing import Any, Callable
 import requests
 
 from src.config import sanitize_text
-from src.outreach.sender import SMTPClientProtocol, StandardSMTPClient
+from src.outreach.sender import (
+    SMTPClientProtocol,
+    StandardSMTPClient,
+    resolve_smtp_settings,
+)
 from src.research.fetch import compute_backoff_delay, parse_retry_after
 from src.research.schema import RunMetrics
 
@@ -135,28 +139,30 @@ def send_email_summary(
     smtp_client: SMTPClientProtocol | None = None,
     timeout_seconds: float = 15.0,
 ) -> None:
-    """Send summary email using configured SMTP credentials."""
-    sender = os.environ.get("SMTP_FROM", os.environ.get("SMTP_USER", "")).strip()
-    recipient = os.environ.get("REPORT_EMAIL_TO", sender).strip()
-    if not sender or not recipient:
-        raise RuntimeError("SMTP_FROM/SMTP_USER and REPORT_EMAIL_TO must be set")
-
+    """Send summary email using SMTP_* or GMAIL_USER / GMAIL_APP_PASSWORD credentials."""
     if smtp_client is None:
-        host = os.environ.get("SMTP_HOST", "").strip()
-        port = int(os.environ.get("SMTP_PORT", "587").strip())
-        user = os.environ.get("SMTP_USER", "").strip()
-        password = os.environ.get("SMTP_PASSWORD", "").strip()
-        use_ssl = os.environ.get("SMTP_USE_SSL", "false").strip().lower() == "true"
-        if not host:
-            raise RuntimeError("SMTP_HOST must be set")
+        settings = resolve_smtp_settings()
+        sender = settings.sender
+        recipient = os.environ.get("REPORT_EMAIL_TO", sender).strip() or sender
         smtp_client = StandardSMTPClient(
-            host=host,
-            port=port,
-            username=user,
-            password=password,
+            host=settings.host,
+            port=settings.port,
+            username=settings.username,
+            password=settings.password,
             timeout_seconds=timeout_seconds,
-            use_ssl=use_ssl,
+            use_ssl=settings.use_ssl,
         )
+    else:
+        sender = (
+            os.environ.get("SMTP_FROM", "").strip()
+            or os.environ.get("SMTP_USER", "").strip()
+            or os.environ.get("GMAIL_USER", "").strip()
+        )
+        recipient = os.environ.get("REPORT_EMAIL_TO", sender).strip()
+        if not sender or not recipient:
+            raise RuntimeError(
+                "SMTP_FROM/SMTP_USER/GMAIL_USER and REPORT_EMAIL_TO must be set"
+            )
 
     smtp_client.send_email(sender, recipient, subject, sanitize_text(body))
 
