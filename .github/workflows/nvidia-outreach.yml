@@ -51,9 +51,9 @@ jobs:
         uses: actions/cache/restore@v6
         with:
           path: state/research_checkpoint.json
-          key: nvidia-research-checkpoint-${{ github.ref }}-${{ github.run_id }}
+          key: nvidia-research-checkpoint-v2-${{ github.ref }}-${{ github.run_id }}
           restore-keys: |
-            nvidia-research-checkpoint-${{ github.ref }}-
+            nvidia-research-checkpoint-v2-${{ github.ref }}-
 
       - name: Run bounded research stage
         env:
@@ -65,7 +65,7 @@ jobs:
         uses: actions/cache/save@v6
         with:
           path: state/research_checkpoint.json
-          key: nvidia-research-checkpoint-${{ github.ref }}-${{ github.run_id }}
+          key: nvidia-research-checkpoint-v2-${{ github.ref }}-${{ github.run_id }}
 
       - name: Upload run state artifact
         if: always()

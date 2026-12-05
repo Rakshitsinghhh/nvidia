@@ -132,7 +132,6 @@ def run_research_stage(
 
     discovery = DiscoveryEngine(config=config)
     disc_result = discovery.discover(checkpoint=checkpoint, deadline_monotonic=deadline)
-    save_checkpoint(checkpoint_path, checkpoint)
 
     metrics.queries_executed = disc_result.queries_executed
     metrics.remaining_backlog = disc_result.remaining_backlog
@@ -140,13 +139,17 @@ def run_research_stage(
 
     nvidia_client = NvidiaClient(config=config)
     matcher = ResearchMatcher(config=config, nvidia_client=nvidia_client)
-    match_result = matcher.process_candidates(
-        candidates=disc_result.candidates,
-        checkpoint=checkpoint,
-        run_id=metrics.run_id,
-        deadline_monotonic=deadline,
-    )
-    save_checkpoint(checkpoint_path, checkpoint)
+    try:
+        match_result = matcher.process_candidates(
+            candidates=disc_result.candidates,
+            checkpoint=checkpoint,
+            run_id=metrics.run_id,
+            deadline_monotonic=deadline,
+        )
+    finally:
+        # Only retain URLs that were actually evaluated so failed/timed-out candidates are retried.
+        checkpoint.seen_urls = list(checkpoint.evaluated_keys)
+        save_checkpoint(checkpoint_path, checkpoint)
 
     metrics.fetched_pages = match_result.fetched_pages
     metrics.verified_jobs = match_result.verified_jobs

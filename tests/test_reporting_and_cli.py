@@ -145,6 +145,74 @@ reporting:
             state_data = (tmp_dir / "run_state.json").read_text(encoding="utf-8")
             self.assertIn('"status": "failed"', state_data)
 
+    def test_failed_candidate_is_not_permanently_blackholed_in_seen_urls(self) -> None:
+        from src.research.schema import CandidateURL, RunMetrics
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+            cfg_path = tmp_dir / "config.yaml"
+            ckpt_path = tmp_dir / "checkpoint.json"
+            cfg_path.write_text(
+                f"""
+pipeline:
+  default_mode: research-only
+  checkpoint_path: {ckpt_path}
+  run_state_path: {tmp_dir / 'run_state.json'}
+research:
+  limits:
+    max_queries: 1
+    max_candidate_urls: 5
+    max_model_evaluations: 5
+    research_budget_minutes: 1
+  query_variants:
+    - "Python intern"
+  sources: {{}}
+""",
+                encoding="utf-8",
+            )
+            cfg = cli_main.load_config(cfg_path)
+            cand = CandidateURL(
+                url="https://job-boards.greenhouse.io/enterpret/jobs/1",
+                company="Enterpret",
+                source="greenhouse",
+            )
+            with (
+                patch.object(
+                    cli_main.DiscoveryEngine,
+                    "discover",
+                    side_effect=lambda checkpoint, deadline_monotonic=None: (
+                        checkpoint.seen_urls.append(cand.url)
+                        or SimpleNamespace(
+                            candidates=[cand],
+                            queries_executed=1,
+                            next_cursor=0,
+                            remaining_backlog=0,
+                            stop_reason="queue_exhausted",
+                            errors=[],
+                        )
+                    ),
+                ),
+                patch.object(
+                    cli_main.ResearchMatcher,
+                    "process_candidates",
+                    return_value=SimpleNamespace(
+                        records=[],
+                        fetched_pages=0,
+                        verified_jobs=0,
+                        qualified_matches=0,
+                        review_leads=0,
+                        rejected_jobs=0,
+                        portal_only_leads=0,
+                        model_evaluations_used=1,
+                        errors=["transient error"],
+                    ),
+                ),
+            ):
+                cli_main.run_research_stage(cfg, RunMetrics(run_id="r1"), ckpt_path)
+
+            saved = cli_main.load_checkpoint(ckpt_path)
+            self.assertEqual(saved.seen_urls, [])
+
 
 if __name__ == "__main__":
     unittest.main()
