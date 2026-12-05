@@ -1,0 +1,226 @@
+name: NVIDIA Job Research & Outreach
+
+on:
+  schedule:
+    # Existing ChatGPT automation runs at 10:10 AM & 7:40 PM IST (UTC cron: 40 4,14 * * *).
+    # Staggered by 15 minutes to avoid shared Google Sheets / SMTP resource contention.
+    - cron: "55 4,14 * * *"
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "Execution mode (defaults strictly to research-only)"
+        required: true
+        default: "research-only"
+        type: choice
+        options:
+          - research-only
+          - dry-run
+          - live
+
+# Least-privilege default permissions; id-token: write is granted ONLY to jobs using Google WIF.
+permissions: {}
+
+concurrency:
+  group: nvidia-outreach-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  PYTHONUNBUFFERED: "1"
+  PIPELINE_MODE: ${{ github.event.inputs.mode || 'research-only' }}
+
+jobs:
+  research:
+    name: Research & Match
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install pinned dependencies
+        run: python -m pip install --no-cache-dir -r requirements.txt
+
+      - name: Restore durable research checkpoint
+        uses: actions/cache/restore@v4
+        with:
+          path: state/research_checkpoint.json
+          key: nvidia-research-checkpoint-${{ github.ref }}-${{ github.run_id }}
+          restore-keys: |
+            nvidia-research-checkpoint-${{ github.ref }}-
+
+      - name: Run bounded research stage
+        env:
+          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+        run: python main.py --stage research --mode "${PIPELINE_MODE}" --config config.yaml
+
+      - name: Save durable research checkpoint
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: state/research_checkpoint.json
+          key: nvidia-research-checkpoint-${{ github.ref }}-${{ github.run_id }}
+
+      - name: Upload run state artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nvidia-run-state
+          path: state/run_state.json
+          if-no-files-found: ignore
+          retention-days: 7
+
+  persist:
+    name: Deduplicate & Persist to Sheets
+    needs: [research]
+    if: success()
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install pinned dependencies
+        run: python -m pip install --no-cache-dir -r requirements.txt
+
+      - name: Download run state artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: nvidia-run-state
+          path: state
+
+      - name: Authenticate to Google Cloud via Workload Identity Federation
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ secrets.GCP_WIF_PROVIDER }}
+          service_account: ${{ secrets.GCP_SERVICE_ACCOUNT }}
+
+      - name: Persist deduplicated records to NVIDIA_Research
+        env:
+          GOOGLE_SHEETS_ID: ${{ secrets.GOOGLE_SHEETS_ID }}
+        run: python main.py --stage persist --mode "${PIPELINE_MODE}" --config config.yaml
+
+      - name: Upload updated run state artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nvidia-run-state
+          path: state/run_state.json
+          overwrite: true
+          retention-days: 7
+
+  outreach:
+    name: Policy-Gated Outreach
+    needs: [research, persist]
+    if: success() && (github.event.inputs.mode == 'live' || github.event.inputs.mode == 'dry-run')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install pinned dependencies
+        run: python -m pip install --no-cache-dir -r requirements.txt
+
+      - name: Download run state artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: nvidia-run-state
+          path: state
+
+      - name: Authenticate to Google Cloud via Workload Identity Federation
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ secrets.GCP_WIF_PROVIDER }}
+          service_account: ${{ secrets.GCP_SERVICE_ACCOUNT }}
+
+      - name: Execute outreach or dry-run evaluation
+        env:
+          GOOGLE_SHEETS_ID: ${{ secrets.GOOGLE_SHEETS_ID }}
+          SMTP_HOST: ${{ secrets.SMTP_HOST }}
+          SMTP_PORT: ${{ secrets.SMTP_PORT }}
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
+          SMTP_FROM: ${{ secrets.SMTP_FROM }}
+          SMTP_USE_SSL: ${{ secrets.SMTP_USE_SSL }}
+        run: python main.py --stage outreach --mode "${PIPELINE_MODE}" --config config.yaml
+
+      - name: Upload updated run state artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nvidia-run-state
+          path: state/run_state.json
+          overwrite: true
+          retention-days: 7
+
+  report:
+    name: Email & Telegram Summary
+    needs: [research, persist, outreach]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install pinned dependencies
+        run: python -m pip install --no-cache-dir -r requirements.txt
+
+      - name: Download run state artifact
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: nvidia-run-state
+          path: state
+
+      - name: Send Email and Telegram summary
+        env:
+          SMTP_HOST: ${{ secrets.SMTP_HOST }}
+          SMTP_PORT: ${{ secrets.SMTP_PORT }}
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
+          SMTP_FROM: ${{ secrets.SMTP_FROM }}
+          SMTP_USE_SSL: ${{ secrets.SMTP_USE_SSL }}
+          REPORT_EMAIL_TO: ${{ secrets.REPORT_EMAIL_TO }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          if [ "${{ needs.research.result }}" = "failure" ] || [ "${{ needs.persist.result }}" = "failure" ] || [ "${{ needs.outreach.result }}" = "failure" ]; then
+            python main.py --stage report --mode "${PIPELINE_MODE}" --config config.yaml --upstream-failed
+          else
+            python main.py --stage report --mode "${PIPELINE_MODE}" --config config.yaml
+          fi

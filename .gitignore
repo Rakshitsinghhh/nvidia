@@ -1,0 +1,18 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+.pytest_cache/
+
+# Runtime state, artifacts, and secrets (never commit)
+.env
+*.env
+state/
+artifacts/
+*.checkpoint.json
+*.log
+resume*
+credentials*.json
+service-account*.json

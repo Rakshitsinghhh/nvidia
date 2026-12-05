@@ -1,0 +1,138 @@
+# NVIDIA Job Research & Outreach Pipeline Configuration
+# Defaults start strictly in research-only mode with real outreach disabled.
+
+pipeline:
+  default_mode: research-only # research-only | dry-run | live
+  checkpoint_path: state/research_checkpoint.json
+  run_state_path: state/run_state.json
+
+models:
+  api_base: https://integrate.api.nvidia.com/v1
+  fast_model: nvidia/nemotron-3.5-lightning-30b-a3b
+  deep_model: nvidia/nemotron-3-ultra-550b-a55b
+  fallback_model: nvidia/nemotron-3-super-120b-a12b
+  enable_fallback: false # Enable only after availability and quality tests
+  allow_paid_fallback: false # Never use paid fallback without owner approval
+  request_timeout_seconds: 60
+  max_retries: 3
+  base_backoff_seconds: 1.5
+  max_backoff_seconds: 30.0
+  temperature: 0.1
+  max_tokens: 2048
+
+research:
+  limits:
+    max_queries: 30
+    max_candidate_urls: 100
+    max_model_evaluations: 50
+    research_budget_minutes: 20
+  fetch:
+    timeout_seconds: 15
+    max_download_bytes: 2097152 # 2 MiB
+    max_redirects: 3
+    max_retries: 3
+    user_agent: "JobResearchBot/1.0 (+public-careers-research)"
+  query_variants:
+    - "AI ML intern India"
+    - "machine learning engineer entry level India"
+    - "software engineer intern India"
+    - "backend engineer new grad India"
+    - "full stack developer intern India"
+    - "systems engineer entry level India"
+    - "cloud engineer intern India"
+    - "compiler VM engineer intern"
+    - "AI ML software engineer remote India"
+    - "PyTorch C++ Python intern"
+  sources:
+    # Public ATS feeds (Greenhouse, Lever, Ashby) and official company careers pages.
+    # Add target companies/board tokens here. Never add restricted platforms.
+    greenhouse_boards:
+      - company: "NVIDIA"
+        board_token: "nvidia"
+        careers_url: "https://www.nvidia.com/en-us/about-nvidia/careers/"
+    lever_sites: []
+    # Example:
+    # - company: "ExampleCo"
+    #   site: "exampleco"
+    #   careers_url: "https://example.com/careers"
+    ashby_boards: []
+    # Example:
+    # - company: "ExampleAshby"
+    #   board_name: "exampleashby"
+    #   careers_url: "https://jobs.ashbyhq.com/exampleashby"
+    official_careers_pages: []
+    # Example:
+    # - company: "NVIDIA"
+    #   url: "https://www.nvidia.com/en-us/about-nvidia/careers/"
+
+candidate_profile:
+  # Redacted skills profile ONLY. Never put full resume, phone, or personal PII here.
+  redacted_skills:
+    - "C++"
+    - "Python"
+    - ".NET"
+    - "Next.js"
+    - "PostgreSQL"
+    - "PyTorch"
+    - "compiler/VM"
+    - "AI chess"
+  target_roles:
+    - "AI/ML"
+    - "Software Engineering"
+    - "Backend"
+    - "Full-Stack"
+    - "Systems"
+    - "Cloud"
+  target_levels:
+    - "intern"
+    - "internship"
+    - "new grad"
+    - "entry-level"
+    - "junior"
+    - "graduate"
+  eligible_locations:
+    - "India"
+    - "Bengaluru"
+    - "Bangalore"
+    - "Hyderabad"
+    - "Pune"
+    - "Gurugram"
+    - "Noida"
+    - "Chennai"
+    - "Mumbai"
+    - "Remote (India)"
+    - "Remote"
+
+matching:
+  auto_qualification_threshold: 60
+  weights:
+    skills: 40
+    role_alignment: 25
+    eligibility: 20
+    location: 10
+    recency: 5
+
+storage:
+  spreadsheet_id_env: GOOGLE_SHEETS_ID
+  research_worksheet: NVIDIA_Research
+  companies_worksheet: Companies
+  lock_worksheet: Sender_Locks
+  allow_merge_to_companies: false # Keep research-only results isolated until rollout approval
+  wif_audience_env: GCP_WIF_PROVIDER
+  service_account_email_env: GCP_SERVICE_ACCOUNT
+
+outreach:
+  enabled: false # Must remain false until 7-day evaluation & rollout approval
+  api_terms_confirmed: false # Must be explicitly confirmed before live deployment
+  rollout_approved: false
+  daily_send_cap: 3
+  per_run_send_cap: 3
+  smtp_timeout_seconds: 20
+  lock_ttl_seconds: 300
+  sender_id: "nvidia-research-pipeline"
+  subject_template: "Application inquiry: {role} at {company}"
+
+reporting:
+  email_enabled: true
+  telegram_enabled: true
+  request_timeout_seconds: 15
