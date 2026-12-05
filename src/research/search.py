@@ -253,17 +253,24 @@ class DiscoveryEngine:
         )
         self.clock_fn = clock_fn
         self._feed_cache: dict[str, Any] = {}
+        self._feed_errors: dict[str, Exception] = {}
 
     def _fetch_board_once(self, cache_key: str, url: str, expect_json: bool = True) -> Any:
+        if cache_key in self._feed_errors:
+            return None
         if cache_key in self._feed_cache:
             return self._feed_cache[cache_key]
-        if expect_json:
-            data = self.fetcher.fetch_json(url)
-        else:
-            _, status, _, raw = self.fetcher.fetch_raw(url)
-            if status >= 400:
-                raise RuntimeError(f"HTTP {status} for {url}")
-            data = raw.decode("utf-8", errors="replace")
+        try:
+            if expect_json:
+                data = self.fetcher.fetch_json(url)
+            else:
+                _, status, _, raw = self.fetcher.fetch_raw(url)
+                if status >= 400:
+                    raise RuntimeError(f"HTTP {status} for {url}")
+                data = raw.decode("utf-8", errors="replace")
+        except Exception as exc:
+            self._feed_errors[cache_key] = exc
+            raise
         self._feed_cache[cache_key] = data
         return data
 

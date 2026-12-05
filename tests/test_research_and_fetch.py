@@ -204,6 +204,30 @@ class ResearchAndFetchTests(unittest.TestCase):
         self.assertEqual(len(res2.candidates), 1)
         self.assertEqual(res2.candidates[0].job_id, "lv-1")
 
+    def test_failed_feed_is_only_fetched_and_reported_once_per_run(self) -> None:
+        call_count = 0
+
+        class _Counting404Session:
+            def get(self, url: str, **kwargs: object) -> _FakeResponse:
+                nonlocal call_count
+                call_count += 1
+                return _FakeResponse(url, 404, b"Not Found")
+
+        fetcher = SafeFetcher(session=_Counting404Session(), resolver=_public_dns_resolver)
+        config = {
+            "research": {
+                "limits": {"max_queries": 5, "max_candidate_urls": 10, "research_budget_minutes": 5},
+                "query_variants": ["AI ML intern", "Python intern", "Backend intern"],
+                "sources": {
+                    "greenhouse_boards": [{"company": "Missing", "board_token": "missing-board"}]
+                },
+            }
+        }
+        res = DiscoveryEngine(config=config, fetcher=fetcher).discover(ResearchCheckpoint())
+        self.assertEqual(call_count, 1)
+        self.assertEqual(len(res.errors), 1)
+        self.assertIn("404", res.errors[0])
+
     def test_matcher_rejects_fabricated_email_and_uses_redacted_profile_only(self) -> None:
         html_page = (
             b"<html><head><title>AI Engineer Intern - NVIDIA</title></head>"

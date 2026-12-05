@@ -47,19 +47,36 @@ research:
     # Public ATS feeds (Greenhouse, Lever, Ashby) and official company careers pages.
     # Add target companies/board tokens here. Never add restricted platforms.
     greenhouse_boards:
-      - company: "NVIDIA"
-        board_token: "nvidia"
-        careers_url: "https://www.nvidia.com/en-us/about-nvidia/careers/"
+      - company: "Enterpret"
+        board_token: "enterpret"
+        careers_url: "https://boards.greenhouse.io/enterpret"
+      - company: "Databricks"
+        board_token: "databricks"
+        careers_url: "https://boards.greenhouse.io/databricks"
+      - company: "Glean"
+        board_token: "gleanwork"
+        careers_url: "https://boards.greenhouse.io/gleanwork"
+      - company: "Rubrik"
+        board_token: "rubrik"
+        careers_url: "https://boards.greenhouse.io/rubrik"
     lever_sites: []
     # Example:
     # - company: "ExampleCo"
     #   site: "exampleco"
-    #   careers_url: "https://example.com/careers"
-    ashby_boards: []
-    # Example:
-    # - company: "ExampleAshby"
-    #   board_name: "exampleashby"
-    #   careers_url: "https://jobs.ashbyhq.com/exampleashby"
+    #   careers_url: "https://jobs.lever.co/exampleco"
+    ashby_boards:
+      - company: "Level AI"
+        board_name: "level-ai"
+        careers_url: "https://jobs.ashbyhq.com/level-ai"
+      - company: "Ema"
+        board_name: "ema"
+        careers_url: "https://jobs.ashbyhq.com/ema"
+      - company: "Build AI"
+        board_name: "build-ai"
+        careers_url: "https://jobs.ashbyhq.com/build-ai"
+      - company: "Apollo.io"
+        board_name: "apollo"
+        careers_url: "https://jobs.ashbyhq.com/apollo"
     official_careers_pages: []
     # Example:
     # - company: "NVIDIA"
