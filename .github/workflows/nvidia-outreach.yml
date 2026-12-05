@@ -37,19 +37,18 @@ jobs:
       contents: read
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-          cache: pip
 
       - name: Install pinned dependencies
         run: python -m pip install --no-cache-dir -r requirements.txt
 
       - name: Restore durable research checkpoint
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: state/research_checkpoint.json
           key: nvidia-research-checkpoint-${{ github.ref }}-${{ github.run_id }}
@@ -63,14 +62,14 @@ jobs:
 
       - name: Save durable research checkpoint
         if: always()
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: state/research_checkpoint.json
           key: nvidia-research-checkpoint-${{ github.ref }}-${{ github.run_id }}
 
       - name: Upload run state artifact
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: nvidia-run-state
           path: state/run_state.json
@@ -88,25 +87,24 @@ jobs:
       id-token: write
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-          cache: pip
 
       - name: Install pinned dependencies
         run: python -m pip install --no-cache-dir -r requirements.txt
 
       - name: Download run state artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: nvidia-run-state
           path: state
 
       - name: Restore local CSV research history (used when Google Sheets WIF is not set)
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: state/sheets
           key: nvidia-research-csv-${{ github.ref }}-${{ github.run_id }}
@@ -140,14 +138,14 @@ jobs:
 
       - name: Save local CSV research history
         if: always() && steps.check_gcp.outputs.use_sheets != 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: state/sheets
           key: nvidia-research-csv-${{ github.ref }}-${{ github.run_id }}
 
       - name: Upload updated run state and CSV artifacts
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: nvidia-run-state
           path: state/
@@ -165,19 +163,18 @@ jobs:
       id-token: write
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-          cache: pip
 
       - name: Install pinned dependencies
         run: python -m pip install --no-cache-dir -r requirements.txt
 
       - name: Download run state artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: nvidia-run-state
           path: state
@@ -219,7 +216,7 @@ jobs:
 
       - name: Upload updated run state artifact
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: nvidia-run-state
           path: state/
@@ -236,20 +233,19 @@ jobs:
       contents: read
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-          cache: pip
 
       - name: Install pinned dependencies
         run: python -m pip install --no-cache-dir -r requirements.txt
 
       - name: Download run state artifact
         continue-on-error: true
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: nvidia-run-state
           path: state
